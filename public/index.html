@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wallbox Manager — Steinbock Chalets</title>
+<!-- ===== PWA (installierbare App) ===== -->
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wallbox">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Archivo:wght@400;600;800&display=swap');
 
@@ -36,7 +46,7 @@
     background:var(--bg); backdrop-filter:blur(8px); position:sticky; top:0; z-index:10;
   }
   header h1 { font-size:20px; font-weight:800; letter-spacing:-0.02em; display:flex; align-items:center; gap:12px; }
-  .logo-mark { width:32px; height:32px; border-radius:8px; background:linear-gradient(135deg,var(--green),#1a8a3a); display:grid; place-items:center; font-size:18px; }
+  .logo-mark { width:32px; height:32px; display:grid; place-items:center; font-size:26px; line-height:1; }
   .head-right { display:flex; align-items:center; gap:20px; }
   .hdr-login { display:flex; align-items:center; gap:8px; }
   .hdr-login input { background:var(--panel-hi); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 11px; font-size:13px; width:120px; }
@@ -172,7 +182,7 @@
   @media (max-width:720px){
     header { padding:16px 16px; flex-wrap:wrap; gap:10px; }
     header h1 { font-size:17px; gap:9px; }
-    .logo-mark { width:28px; height:28px; font-size:16px; }
+    .logo-mark { width:28px; height:28px; font-size:22px; }
     .head-right { gap:14px; width:100%; justify-content:space-between; flex-wrap:wrap; }
 
     /* Settings-Leiste: untereinander statt nebeneinander */
@@ -1009,6 +1019,15 @@ function printQRCodes(){
   setTimeout(function(){ w.print(); }, 300);
 }
 renderQRCodes();
+
+// ===== PWA: Service Worker registrieren =====
+// Cacht nur die Admin-Hülle als Offline-Notnagel; /api/* und die
+// Gäste-Seite laufen immer live (siehe public/sw.js).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('/sw.js').catch(function(e){ console.warn('[PWA] Service Worker nicht registriert:', e); });
+  });
+}
 </script>
 </body>
 </html>

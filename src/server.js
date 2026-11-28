@@ -902,13 +902,92 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
   // .env laden
   try { (await import('dotenv')).config(); } catch { /* dotenv optional */ }
-  const { app } = await buildServer();
   const port = cfg.system.httpPort || 8080;
-  app.listen(port, () => {
-    console.log(`Wallbox-Backend läuft auf http://localhost:${port}`);
-    console.log(`  Admin:  http://localhost:${port}/`);
-    console.log(`  Gäste:  http://localhost:${port}/guest?wb=p30c  (oder ?wb=p30x)`);
-  });
+
+  // 28.11.2026: Port ZUERST belegen, erst danach Modbus/Wallboxen hochfahren.
+  // Vorher lief buildServer() komplett an (inkl. Modbus-Zugriff auf die Kebas)
+  // und scheiterte erst danach an EADDRINUSE. Ergebnis am 20.-28.11.: eine
+  // verwaiste alte Instanz hielt 8080, der NSSM-Dienst startete alle ~20 s neu
+  // und griff dabei jedes Mal parallel auf die Wallboxen zu.
+  const http = await import('node:http');
+  const httpServer = http.createServer();
+  try {
+    await new Promise((resolve, reject) => {
+      httpServer.once('error', reject);
+      httpServer.listen(port, resolve);
+    });
+  } catch (e) {
+    if (e.code === 'EADDRINUSE') await portBelegt(port); // beendet den Prozess
+    throw e;
+  }
+
+  const { app } = await buildServer();
+  httpServer.on('request', app);
+  console.log(`Wallbox-Backend läuft auf http://localhost:${port}`);
+  console.log(`  Admin:  http://localhost:${port}/`);
+  console.log(`  Gäste:  http://localhost:${port}/guest?wb=p30c  (oder ?wb=p30x)`);
+}
+
+// Port belegt: Verursacher ermitteln, ins Log schreiben, höchstens alle 6 h
+// eine Alarm-Mail an NOTIFY_EMAIL, dann 60 s warten und beenden (bremst die
+// NSSM-Neustartschleife). Die Wallboxen werden dabei NICHT angefasst.
+async function portBelegt(port) {
+  const fs = await import('node:fs');
+  const { execSync } = await import('node:child_process');
+  const zeit = new Date().toLocaleString('de-AT', { timeZone: 'Europe/Vienna' });
+
+  let pid = '?', wer = 'unbekannt';
+  try {
+    const zeile = execSync('netstat -ano -p tcp', { encoding: 'utf8', timeout: 10000 })
+      .split(/\r?\n/)
+      .find((z) => new RegExp(`:${port}\\s`).test(z) && /LISTEN|ABH/i.test(z));
+    if (zeile) pid = zeile.trim().split(/\s+/).pop();
+    if (/^\d+$/.test(pid)) {
+      wer = execSync(
+        `powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine"`,
+        { encoding: 'utf8', timeout: 15000 },
+      ).trim() || 'unbekannt';
+    }
+  } catch { /* Ermittlung ist nur Zusatzinfo */ }
+
+  const text =
+`Wallbox-Backend kann nicht starten: Port ${port} ist schon belegt.
+
+Zeit:       ${zeit}
+Belegt von: PID ${pid}
+Befehl:     ${wer}
+
+Meist eine verwaiste alte Backend-Instanz. Lösung (Admin-PowerShell):
+  Stop-Process -Id ${pid} -Force
+  nssm restart WallboxBackend`;
+
+  console.error('\n' + text + '\n');
+
+  const logDir = path.resolve(__dirname, '..', 'logs');
+  try {
+    fs.mkdirSync(logDir, { recursive: true });
+    fs.appendFileSync(path.join(logDir, 'port-belegt.log'), `--- ${zeit}\n${text}\n\n`);
+  } catch { /* egal */ }
+
+  // Alarm-Mail, gedrosselt über Marker-Datei
+  try {
+    const marker = path.join(logDir, 'port-belegt-mail.txt');
+    let letzte = 0;
+    try { letzte = Number(fs.readFileSync(marker, 'utf8')) || 0; } catch { /* keine */ }
+    const to = (process.env.NOTIFY_EMAIL || '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (to.length && Date.now() - letzte > 6 * 3600 * 1000) {
+      const mailer = new Mailer({
+        user: process.env.MAIL_USER,
+        pass: process.env.MAIL_PASS,
+        fromName: process.env.MAIL_FROM_NAME || 'Steinbock Chalets',
+      });
+      const r = await mailer.sendNotice(to, `⚠️ Wallbox-Backend startet nicht (Port ${port} belegt)`, text);
+      if (r?.ok) fs.writeFileSync(marker, String(Date.now()));
+    }
+  } catch (e) { console.error('Alarm-Mail fehlgeschlagen:', e.message); }
+
+  await new Promise((r) => setTimeout(r, 60000));
+  process.exit(1);
 }
 
 export default buildServer;

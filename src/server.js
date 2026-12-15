@@ -38,6 +38,7 @@ import { WallboxDB } from './db.js';
 import { StripeBilling } from './stripe.js';
 import { Mailer } from './mailer.js';
 import { listServices, startService, stopService } from './services.js';
+import { TeslaSync } from './tesla-sync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -489,7 +490,11 @@ Bitte im Admin prüfen: ${process.env.PUBLIC_BASE_URL || 'http://localhost:8080'
   app.use(cors());
   app.use(express.json());
 
-  registerRoutes(app, { db, facade, billing, manager, autoGratis });
+  // Tesla-Daten München + Neukirchen (Supabase) – nur Anzeige + P30X-Ladungen schreiben, greift nie ins Laden ein
+  const tesla = opts.tesla ?? new TeslaSync({ db });
+  if (!opts.tesla) tesla.start();
+
+  registerRoutes(app, { db, facade, billing, manager, autoGratis, tesla });
 
   // upload.js einbinden (falls vorhanden). Wir geben unsere Token-Prüfung
   // mit, damit EIN Login für Admin UND Datei-Upload gilt, und unterdrücken
@@ -504,7 +509,7 @@ Bitte im Admin prüfen: ${process.env.PUBLIC_BASE_URL || 'http://localhost:8080'
     console.warn('[server] upload.js nicht eingebunden:', e.message);
   }
 
-  return { app, db, facade, manager, billing };
+  return { app, db, facade, manager, billing, tesla };
 }
 
 // Echten Stripe-Client lazy laden (nur wenn gebraucht).
@@ -521,7 +526,7 @@ async function makeRealStripe() {
 // Routen
 // ---------------------------------------------------------------------------
 
-function registerRoutes(app, { db, facade, billing, manager, autoGratis }) {
+function registerRoutes(app, { db, facade, billing, manager, autoGratis, tesla }) {
   const wbIds = new Set(cfg.wallboxes.map((w) => w.id));
   const wbCfg = (id) => cfg.wallboxes.find((w) => w.id === id);
 
@@ -620,6 +625,15 @@ function registerRoutes(app, { db, facade, billing, manager, autoGratis }) {
   });
 
   // --- Rechnungen / Protokolle / Fehler (nur Admin) ---
+  // „Mein Tesla“: letzter Stand + Ladungen München/Neukirchen (aus Supabase), nur Admin
+  app.get('/api/tesla', requireAdmin, async (req, res) => {
+    try {
+      res.json(await tesla.uebersicht());
+    } catch (e) {
+      res.status(502).json({ ok: false, error: e.message });
+    }
+  });
+
   app.get('/api/invoices', requireAdmin, (req, res) =>
     res.json({ invoices: db.listInvoices(Number(req.query.limit) || 100) }));
   app.get('/api/logs', requireAdmin, (req, res) =>

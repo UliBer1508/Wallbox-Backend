@@ -1,0 +1,18 @@
+{
+  "name": "evcc-tesla",
+  "version": "1.0.0",
+  "description": "Begleitdienst München: schreibt, was evcc vom Tesla ausliest, nach Supabase (tesla_ladung, tesla_status). Keine eigenen Tesla-Abfragen.",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "start": "node index.js",
+    "test-verbindung": "node index.js --test",
+    "selftest": "node --test selftest.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "nodemailer": "^6.9.16"
+  }
+}

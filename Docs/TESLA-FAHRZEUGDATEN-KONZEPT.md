@@ -1,6 +1,8 @@
 # Tesla-Fahrzeugdaten — Konzept-Notiz (zurückgestellt)
 
-**Stand:** 19.06.2026 · **Status:** bewusst NICHT umgesetzt
+**Stand:** 15.12.2026 · **Status:** umgesetzt – ohne eigene Tesla-Abfragen (siehe unten)
+
+> Ursprüngliche Notiz vom 19.06.2026 (zurückgestellt) steht darunter unverändert.
 
 ## Idee
 Zusätzliche Fahrzeug-Infos vom eigenen Tesla (P30X) zur Anzeige im Admin: vor allem
@@ -30,3 +32,30 @@ Admin neben den Lade-Infos stehen sollen.
 Bricht die Architektur nicht, wenn als separate Lese-Quelle gebaut. Widerspricht
 aber dem Nicht-Ziel §11 (kein fahrzeugseitiges Management) — daher bewusst nur als
 optionales Extra für die eigene Box, nie im Gäste-Flow.
+
+
+---
+
+## Umsetzung 15.12.2026 – „Mein Tesla“
+
+Uli: *„Wir speichern alles, was evcc vom Tesla ausliest, in der DB und ändern am evcc-Frontend nichts.“*
+*„Die Anzeige gehört in den Wallbox Manager.“* · *„Wir nehmen nur das, was evcc kann, sonst haben wir doppelte Kosten.“*
+
+**Keine eigenen Tesla-Abfragen.** Ladestand, Reichweite, km usw. kommen aus evcc München, das den Tesla ohnehin fragt.
+
+```
+München-PC                          Supabase (gemeinsames Projekt)        PC Neukirchen
+evcc → evcc-tesla  ──schreibt──►  tesla_ladung  ◄──schreibt──  Wallbox-Backend (P30X, src/tesla-sync.js)
+                                  tesla_status  ──liest────►   Wallbox Manager „Mein Tesla“ (GET /api/tesla)
+```
+
+| Teil | Wo | Was |
+|---|---|---|
+| `evcc-tesla/` | Mini-PC München, NSSM-Dienst `evcc-tesla` | evcc-Ladungen + Stand des Autos → Supabase, Warn-Mail bei abgelaufenem Token |
+| `src/tesla-sync.js` | Wallbox-Backend Neukirchen | P30X-**Gratis**-Ladungen → `tesla_ladung` (alle 5 min); Gäste/P30C nie |
+| `GET /api/tesla` | Wallbox-Backend, nur Admin | Stand + Ladungen 12 Monate + Monatssummen aus Supabase |
+| Bereich „Mein Tesla“ | `public/index.html`, nur nach Anmeldung | Ladestand, Reichweite, km, Monate, Ladungen (Filter München/Neukirchen) |
+
+Weiterhin strikt getrennt vom Lade-Daemon: greift nie in Schicht 1–3 ein. Fehlt `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY`
+in der `.env`, ist der Teil aus; fällt Supabase aus, lädt alles normal weiter.
+Ladestand/km gibt es nur von Ladungen in München – in Neukirchen kennt die Keba nur kWh und Zeit.

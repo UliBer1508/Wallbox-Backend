@@ -135,3 +135,51 @@ test('evcc nicht erreichbar: kein Absturz, nichts geschrieben', async () => {
   await sync.tick(new Date());
   assert.equal(calls.length, 0);
 });
+
+// --- Seite „Mein Tesla“ für evcc (/ext/), 16.12.2026 ---
+const { monatsSummen, startExt } = require('./ext');
+
+test('Monatssummen je Ort, PV-kWh aus Anteil, neueste zuerst', () => {
+  const m = monatsSummen([
+    { ort: 'muenchen', beginn: '2026-12-15T17:00:00Z', kwh: 10, pv_anteil: 50, preis_eur: 3 },
+    { ort: 'muenchen', beginn: '2026-12-01T08:00:00Z', kwh: 5, pv_anteil: null, preis_eur: 1.5 },
+    { ort: 'neukirchen', beginn: '2026-12-12T09:00:00Z', kwh: 44.7, pv_anteil: null, preis_eur: 20.13 },
+    { ort: 'muenchen', beginn: '2026-11-30T23:30:00Z', kwh: 2, pv_anteil: 100, preis_eur: 0 }, // 1.12. Wiener Zeit
+  ]);
+  assert.deepEqual(m.map((z) => `${z.monat}|${z.ort}`), ['2026-12|muenchen', '2026-12|neukirchen']);
+  assert.deepEqual(m[0], { monat: '2026-12', ort: 'muenchen', ladungen: 3, kwh: 17, pv_kwh: 7, preis_eur: 4.5 });
+});
+
+test('ext-Server: Seite, Übersicht, nur GET, 404', async () => {
+  const db = {
+    calls: 0,
+    async select(table) {
+      this.calls += 1;
+      if (table === 'tesla_status') return [{ soc: 72, ort: 'muenchen' }];
+      return [{ ort: 'neukirchen', beginn: '2026-12-12T09:00:00Z', kwh: 44.7, preis_eur: 20.13 }];
+    },
+  };
+  const server = startExt({ db, port: 0 });
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    let r = await fetch(`${base}/`);
+    assert.equal(r.status, 200);
+    const html = await r.text();
+    assert.ok(html.includes('Mein Tesla') && html.includes("fetch('api/uebersicht"), 'relative URL, damit es unter /ext/ läuft');
+    r = await fetch(`${base}/api/uebersicht`);
+    const j = await r.json();
+    assert.equal(j.ok, true);
+    assert.equal(j.status.soc, 72);
+    assert.equal(j.monate[0].ort, 'neukirchen');
+    await fetch(`${base}/api/uebersicht`);
+    assert.equal(db.calls, 2, 'zweiter Aufruf aus dem 60-s-Puffer');
+    await fetch(`${base}/api/uebersicht?frisch=1`);
+    assert.equal(db.calls, 4, 'Aktualisieren liest neu');
+    assert.equal((await fetch(`${base}/api/uebersicht`, { method: 'POST' })).status, 405);
+    assert.equal((await fetch(`${base}/gibtsnicht`)).status, 404);
+    assert.equal(server.address().address, '127.0.0.1');
+  } finally {
+    server.close();
+  }
+});

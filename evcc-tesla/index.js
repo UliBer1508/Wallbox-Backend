@@ -3,13 +3,14 @@
  * Startdatei für den NSSM-Dienst "evcc-tesla" auf dem Mini-PC München (neben evcc).
  * Liest die Einstellungen aus .env im selben Ordner.
  *
- *   node index.js          Dienstbetrieb (jede Minute)
+ *   node index.js          Dienstbetrieb (jede Minute) + Seite „Mein Tesla“ für evcc (EXT_PORT, Standard 7072)
  *   node index.js --test   evcc und Supabase prüfen, nichts schreiben
  */
 const fs = require('fs');
 const path = require('path');
 const { Supabase } = require('./supabase');
 const { TeslaSync, evccSessionsToRows, evccStateToStatus } = require('./tesla');
+const { startExt } = require('./ext');
 
 function loadEnv(file) {
   if (!fs.existsSync(file)) return;
@@ -76,6 +77,9 @@ async function main() {
   const sync = new TeslaSync({ db, evcc, warn: makeMailer(env), log });
   const intervalMs = Math.max(30, Number(env.POLL_SECONDS || 60)) * 1000;
   log(`evcc-tesla startet (evcc ${evccUrl}, alle ${intervalMs / 1000} s)`);
+  // Seite „Mein Tesla“ für das evcc-Menü (evcc --custom-ext-port). EXT_PORT=0 schaltet sie ab.
+  const extPort = Number(env.EXT_PORT === undefined || env.EXT_PORT === '' ? 7072 : env.EXT_PORT);
+  if (extPort > 0) startExt({ db, port: extPort, log });
   const run = () => sync.tick().catch((e) => log(`Unerwarteter Fehler: ${e.stack || e.message}`));
   await run();
   setInterval(run, intervalMs);

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mein Tesla · evcc</title>
+<script>
+  // Hell/Dunkel wie evcc: evcc speichert die Wahl in localStorage "settings_theme" (auto | light | dark).
+  // Diese Seite läuft unter derselben Adresse (/ext/), sieht also dieselbe Einstellung.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('settings_theme'); } catch (e) {}
+    if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<style>
+  :root { --bg:#f3f3f7; --card:#ffffff; --border:#e1e1e8; --text:#28293e; --muted:#757585; --accent:#0fde41; --link:#0d6efd;
+          --muc-bg:rgba(13,110,253,.12); --muc:#0b5ed7; --nk-bg:rgba(255,153,0,.15); --nk:#b26a00; }
+  [data-theme="dark"] { --bg:#020318; --card:#0e1022; --border:#262840; --text:#f3f3f7; --muted:#9a9cb0; --link:#6ea8fe;
+          --muc-bg:rgba(110,168,254,.15); --muc:#6ea8fe; --nk-bg:rgba(255,179,71,.15); --nk:#ffb347; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:Montserrat, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size:15px; }
+  .wrap { max-width:960px; margin:0 auto; padding:20px 16px 48px; }
+  header { display:flex; align-items:center; gap:12px; margin-bottom:20px; }
+  header a.back { color:var(--text); text-decoration:none; font-size:22px; line-height:1; padding:4px 8px; border-radius:8px; }
+  header a.back:hover { background:var(--card); }
+  h1 { font-size:22px; font-weight:700; margin:0; flex:1; }
+  .stand { font-size:12px; color:var(--muted); }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font:inherit; font-size:13px; cursor:pointer; }
+  button.ghost:hover { color:var(--text); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:20px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
+  .kpi .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-bottom:6px; }
+  .kpi .v { font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .kpi .s { font-size:12px; color:var(--muted); margin-top:4px; min-height:1em; }
+  .filter { display:flex; gap:6px; margin:0 0 14px; flex-wrap:wrap; }
+  .filter button { background:var(--card); color:var(--muted); border:1px solid var(--border); border-radius:20px; padding:5px 14px; font:inherit; font-size:13px; cursor:pointer; }
+  .filter button.on { color:var(--text); border-color:var(--text); }
+  details { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-bottom:14px; }
+  summary { list-style:none; cursor:pointer; user-select:none; display:flex; align-items:center; gap:8px; padding:14px 16px; font-weight:600; }
+  summary::-webkit-details-marker { display:none; }
+  summary::before { content:'▸'; display:inline-block; transition:transform .15s; color:var(--muted); }
+  details[open] > summary::before { transform:rotate(90deg); }
+  summary .cnt { font-weight:400; font-size:13px; color:var(--muted); }
+  .tab { overflow-x:auto; padding:0 8px 8px; }
+  table { width:100%; border-collapse:collapse; min-width:520px; font-size:14px; }
+  th, td { padding:9px 10px; border-top:1px solid var(--border); text-align:left; white-space:nowrap; }
+  th { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; border-top:none; }
+  td.r, th.r { text-align:right; font-variant-numeric:tabular-nums; }
+  .tag { display:inline-block; font-size:12px; font-weight:600; padding:3px 9px; border-radius:6px; }
+  .tag.muc { background:var(--muc-bg); color:var(--muc); }
+  .tag.nk { background:var(--nk-bg); color:var(--nk); }
+  .more { text-align:center; padding:6px 0 10px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; line-height:1.5; }
+  .fehler { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../" title="Zurück zu evcc" aria-label="Zurück zu evcc">←</a>
+    <h1>Mein Tesla</h1>
+    <span class="stand" id="stand"></span>
+    <button class="ghost" id="neu" type="button">Aktualisieren</button>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+  <div class="filter" id="filter"></div>
+
+  <details id="boxMonate">
+    <summary>Monate <span class="cnt" id="cntMonate"></span></summary>
+    <div class="tab"><table>
+      <thead><tr><th>Monat</th><th>Ort</th><th class="r">Ladungen</th><th class="r">kWh</th><th class="r">davon PV</th><th class="r">Kosten/Wert</th></tr></thead>
+      <tbody id="monate"></tbody>
+    </table></div>
+  </details>
+
+  <details id="boxLadungen">
+    <summary>Ladungen <span class="cnt" id="cntLadungen"></span></summary>
+    <div class="tab"><table>
+      <thead><tr><th>Start</th><th>Ort</th><th class="r">kWh</th><th class="r">PV</th><th class="r">Ladestand</th><th class="r">km</th><th class="r">€</th></tr></thead>
+      <tbody id="ladungen"></tbody>
+    </table></div>
+    <div class="more"><button class="ghost" id="mehr" type="button" hidden></button></div>
+  </details>
+
+  <div class="hint">Ladestand und km kommen nur aus München (evcc). In Neukirchen kennt die Wallbox nur kWh und Zeit.
+    Kosten Neukirchen = Wert zum Arbeitspreis (Gratis-Ladung). Daten aus Supabase, dieselben wie im Wallbox Manager.</div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ORTNAME = { muenchen: 'München', neukirchen: 'Neukirchen' };
+const fmtN = (v, d = 1) => v == null ? '–' : Number(v).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtT = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
+const ortTag = (o) => `<span class="tag ${o === 'muenchen' ? 'muc' : 'nk'}">${ORTNAME[o] || '?'}</span>`;
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+let DATEN = null, ORT = lsGet('meinTesla_ort') || 'alle', ALLE = false;
+
+// Auf-/Zuklappen merken; beim ersten Aufruf: Monate offen, Ladungen zu
+for (const [id, offen] of [['boxMonate', true], ['boxLadungen', false]]) {
+  const d = $(id), v = lsGet('meinTesla_' + id);
+  d.open = v == null ? offen : v === '1';
+  d.addEventListener('toggle', () => lsSet('meinTesla_' + id, d.open ? '1' : '0'));
+}
+
+async function laden(frisch) {
+  $('stand').textContent = 'lädt …';
+  try {
+    const r = await fetch('api/uebersicht' + (frisch ? '?frisch=1' : ''), { cache: 'no-store' });
+    DATEN = await r.json();
+  } catch (e) {
+    DATEN = { ok: false, error: e.message };
+  }
+  zeigen();
+}
+
+function zeigen() {
+  if (!DATEN || !DATEN.ok) {
+    $('kpis').innerHTML = `<div class="fehler">Keine Daten: ${String((DATEN && DATEN.error) || 'unbekannt').replace(/</g, '&lt;')}</div>`;
+    $('stand').textContent = '';
+    return;
+  }
+  const s = DATEN.status || {}, lad = DATEN.ladungen || [];
+  const km = lad.find((l) => l.km_stand != null);
+  const zustand = s.laedt ? 'lädt' : (s.angesteckt ? 'angesteckt' : 'nicht angesteckt');
+  const monat = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Vienna' }).slice(0, 7);
+  const diesen = (DATEN.monate || []).filter((m) => m.monat === monat);
+  const sum = (k) => diesen.reduce((a, m) => a + (Number(m[k]) || 0), 0);
+  $('kpis').innerHTML = `
+    <div class="kpi"><div class="k">Ladestand</div><div class="v">${s.soc != null ? fmtN(s.soc, 0) + ' %' : '–'}</div><div class="s">Limit ${s.ladelimit != null ? fmtN(s.ladelimit, 0) + ' %' : '–'}</div></div>
+    <div class="kpi"><div class="k">Reichweite</div><div class="v">${s.reichweite_km != null ? fmtN(s.reichweite_km, 0) + ' km' : '–'}</div><div class="s">${km ? 'km-Stand ' + fmtN(km.km_stand, 0) : ''}</div></div>
+    <div class="kpi"><div class="k">Dieser Monat</div><div class="v">${fmtN(sum('kwh'))} kWh</div><div class="s">${fmtN(sum('preis_eur'), 2)} € · ${sum('ladungen')} Ladungen</div></div>
+    <div class="kpi"><div class="k">Stand</div><div class="v" style="font-size:17px">${s.ort ? ORTNAME[s.ort] : '–'} · ${zustand}</div><div class="s">${fmtT(s.stand_at)}</div></div>`;
+
+  $('filter').innerHTML = ['alle', 'muenchen', 'neukirchen'].map((o) =>
+    `<button type="button" class="${ORT === o ? 'on' : ''}" data-ort="${o}">${o === 'alle' ? 'Alle' : ORTNAME[o]}</button>`).join('');
+
+  const mon = (DATEN.monate || []).filter((m) => ORT === 'alle' || m.ort === ORT).slice(0, 24);
+  const ms = [...new Set(mon.map((m) => m.monat))];
+  $('cntMonate').textContent = ms.length ? `(${ms.length > 1 ? ms[ms.length - 1] + ' – ' + ms[0] : ms[0]})` : '';
+  $('monate').innerHTML = mon.map((m) => `<tr><td>${m.monat}</td><td>${ortTag(m.ort)}</td><td class="r">${m.ladungen}</td><td class="r">${fmtN(m.kwh)}</td><td class="r">${m.ort === 'muenchen' ? fmtN(m.pv_kwh) : '–'}</td><td class="r">${fmtN(m.preis_eur, 2)} €</td></tr>`).join('')
+    || '<tr><td colspan="6">Noch keine Ladungen</td></tr>';
+
+  const liste = lad.filter((l) => ORT === 'alle' || l.ort === ORT);
+  $('cntLadungen').textContent = `(${liste.length})`;
+  $('ladungen').innerHTML = (ALLE ? liste : liste.slice(0, 15)).map((l) => `<tr>
+      <td>${fmtT(l.beginn)}${l.ende ? '' : ' · läuft'}</td><td>${ortTag(l.ort)}</td>
+      <td class="r">${fmtN(l.kwh)}</td><td class="r">${l.pv_anteil != null ? fmtN(l.pv_anteil, 0) + ' %' : '–'}</td>
+      <td class="r">${l.soc_start != null || l.soc_ende != null ? (l.soc_start != null ? fmtN(l.soc_start, 0) : '?') + ' → ' + (l.soc_ende != null ? fmtN(l.soc_ende, 0) : '?') + ' %' : '–'}</td>
+      <td class="r">${l.km_stand != null ? fmtN(l.km_stand, 0) : '–'}</td><td class="r">${l.preis_eur != null ? fmtN(l.preis_eur, 2) : '–'}</td></tr>`).join('')
+    || '<tr><td colspan="7">Keine Ladungen</td></tr>';
+  const mehr = $('mehr');
+  mehr.hidden = liste.length <= 15;
+  mehr.textContent = ALLE ? 'Weniger anzeigen' : `Alle ${liste.length} anzeigen`;
+  $('stand').textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+
+$('filter').addEventListener('click', (e) => {
+  const o = e.target.getAttribute('data-ort');
+  if (!o) return;
+  ORT = o; lsSet('meinTesla_ort', o); zeigen();
+});
+$('mehr').addEventListener('click', () => { ALLE = !ALLE; zeigen(); });
+$('neu').addEventListener('click', () => laden(true));
+laden(false);
+setInterval(() => laden(false), 5 * 60 * 1000);
+</script>
+</body>
+</html>

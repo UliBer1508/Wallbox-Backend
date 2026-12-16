@@ -1,11 +1,12 @@
 # evcc-tesla – Tesla-Daten aus evcc München nach Supabase
 
-**Stand:** 15.12.2026 · **Version 1.0.0** · läuft auf dem Mini-PC München (Weidmannstraße 52) neben evcc
+**Stand:** 16.12.2026 · **Version 1.1.0** · läuft auf dem Mini-PC München (Weidmannstraße 52) neben evcc
 
 ## Ziel
 
 Uli, 15.12.2026: *„Wir speichern alles, was evcc vom Tesla ausliest, in der DB und ändern am evcc-Frontend nichts.“*
-Angezeigt wird im **Wallbox Manager** (Bereich „Mein Tesla“), zusammen mit den P30X-Ladungen aus Neukirchen.
+Angezeigt wird im **Wallbox Manager** (Bereich „Mein Tesla“), zusammen mit den P30X-Ladungen aus Neukirchen –
+und seit 16.12.2026 auch **in evcc** unter „Mehr“ → „Mein Tesla“ (siehe unten).
 
 - **Keine eigenen Tesla-Abfragen**, keine Zusatzkosten: Der Dienst liest nur evcc. evcc fragt den Tesla ohnehin.
 - **evcc bleibt unverändert** (Oberfläche und `evcc.yaml`). evcc kann selbst nicht in Supabase schreiben.
@@ -78,6 +79,41 @@ Der Dienst läuft als `LocalSystem` (NSSM-Standard), wie evcc. Der Dienste-Monit
 **Wichtig bei evcc-Updates:** `net stop evcc` stoppt `alexa-bridge-evcc` **und** `evcc-tesla` mit (Abhängigkeit).
 Danach alle drei wieder starten: `net start evcc`, `net start alexa-bridge-evcc`, `net start evcc-tesla`.
 
+## Seite „Mein Tesla“ in evcc (ab 16.12.2026, evcc ≥ 0.321)
+
+evcc kann einen eigenen lokalen Dienst unter `/ext/` einbinden und im Menü **„Mehr“** verlinken
+(Startparameter `--custom-ext-port` und `--custom-ext-title`). evcc selbst bleibt unverändert.
+
+- evcc-tesla startet dafür einen kleinen Webserver auf **`127.0.0.1:7072`** (`EXT_PORT` in `.env`, `0` = aus).
+  Er lauscht nur lokal: erreichbar ist die Seite nur über evcc (`http://192.168.188.47:7070/ext/`, Tailscale, evcc-App).
+  Keine Firewall-Regel nötig.
+- Inhalt wie im Wallbox Manager: Ladestand, Reichweite, dieser Monat, Stand · Filter Alle/München/Neukirchen ·
+  **Monate** und **Ladungen** auf-/zuklappbar (Zustand wird im Browser gemerkt). Hell/Dunkel folgt der evcc-Einstellung.
+- Daten aus Supabase (`tesla_status`, `tesla_ladung`, 12 Monate), höchstens einmal pro Minute gelesen.
+- Pro evcc gibt es nur **einen** solchen Menüeintrag.
+
+Einrichten (einmalig, Admin-PowerShell):
+
+```powershell
+cd C:\Users\ulibe\Wallbox-Backend
+git pull
+cd evcc-tesla
+npm run selftest
+net stop evcc-tesla
+net start evcc-tesla
+Get-Content .\evcc-tesla.log -Tail 5      # "ext: „Mein Tesla“ auf http://127.0.0.1:7072 …"
+
+# evcc-Dienst um die beiden Parameter ergänzen (Arguments hinten anhängen):
+#   --custom-ext-port 7072 --custom-ext-title "Mein Tesla"
+C:\nssm\nssm.exe edit evcc
+net stop evcc
+net start evcc
+net start alexa-bridge-evcc
+net start evcc-tesla
+```
+
+Prüfen: lokal `http://127.0.0.1:7072` zeigt die Seite direkt; in evcc unter „Mehr“ steht „Mein Tesla“.
+
 ## Dateien
 
 | Datei | Zweck |
@@ -85,7 +121,9 @@ Danach alle drei wieder starten: `net start evcc`, `net start alexa-bridge-evcc`
 | `index.js` | Start als Dienst, liest `.env`; `--test` prüft evcc und Supabase ohne zu schreiben |
 | `tesla.js` | Umwandlung evcc → Tabellen, Abgleich, Warnung |
 | `supabase.js` | Supabase-REST ohne Zusatzpakete |
-| `selftest.js` | 9 Tests mit echten evcc-Antworten vom 15.12.2026 (`npm run selftest`) |
+| `ext.js` | Webserver für die evcc-Seite „Mein Tesla“ (`/ext/`), Monatssummen |
+| `public/ext.html` | die Seite selbst |
+| `selftest.js` | 11 Tests, u. a. mit echten evcc-Antworten vom 15.12.2026 (`npm run selftest`) |
 | `sql/tesla-tabellen.sql` | Tabellen `tesla_ladung`, `tesla_status` |
 | `.env.example` | Vorlage |
 

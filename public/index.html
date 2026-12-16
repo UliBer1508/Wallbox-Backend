@@ -152,6 +152,14 @@
   .tag.muc { background:rgba(58,150,240,.15); color:var(--blue); }
   .tag.nk { background:rgba(240,160,32,.15); color:var(--amber); }
   .tesla-hint { color:var(--muted); font-size:13px; margin-top:10px; }
+  /* Ein-/Ausklappen (16.12.2026) */
+  details.tesla-box { margin:22px 0 0; }
+  details.tesla-box > summary { list-style:none; cursor:pointer; user-select:none; display:flex; align-items:center; gap:8px; font-size:14px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; padding:6px 0; margin-bottom:10px; }
+  details.tesla-box > summary::-webkit-details-marker { display:none; }
+  details.tesla-box > summary::before { content:'▸'; display:inline-block; transition:transform .15s; }
+  details.tesla-box[open] > summary::before { transform:rotate(90deg); }
+  details.tesla-box > summary:hover { color:var(--blue); }
+  details.tesla-box > summary .cnt { text-transform:none; letter-spacing:0; font-size:12px; opacity:.8; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
   th,td { text-align:left; padding:12px 16px; font-size:13px; border-bottom:1px solid var(--border); }
   th { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; }
@@ -373,18 +381,22 @@
 <div class="sessions" id="teslaSection" style="display:none;">
   <h2>Mein Tesla</h2>
   <div class="tesla-status" id="teslaStatus"></div>
-  <div class="tesla-h3">Monate</div>
+  <details class="tesla-box" id="teslaBoxMonate">
+  <summary>Monate <span class="cnt" id="teslaCntMonate"></span></summary>
   <div class="tesla-wrap"><table class="tesla-tab">
     <thead><tr><th>Monat</th><th>Ort</th><th class="r">Ladungen</th><th class="r">kWh</th><th class="r">davon PV</th><th class="r">Kosten/Wert</th></tr></thead>
     <tbody id="teslaMonate"></tbody>
   </table></div>
-  <div class="tesla-h3">Ladungen</div>
+  </details>
+  <details class="tesla-box" id="teslaBoxLadungen">
+  <summary>Ladungen <span class="cnt" id="teslaCntLadungen"></span></summary>
   <div class="sess-filter" id="teslaFilter"></div>
   <div class="tesla-wrap"><table class="tesla-tab">
     <thead><tr><th>Start</th><th>Ort</th><th class="r">kWh</th><th class="r">PV</th><th class="r">Ladestand</th><th class="r">km</th><th class="r">€</th></tr></thead>
     <tbody id="teslaLadungen"></tbody>
   </table></div>
   <div style="text-align:center;margin-top:14px;"><button id="teslaMore" class="btn-more" style="display:none" onclick="TESLA_ALLE=!TESLA_ALLE;renderTesla()"></button></div>
+  </details>
   <div class="tesla-hint">Ladestand und km kommen nur aus München (evcc). In Neukirchen kennt die Wallbox nur kWh und Zeit. Kosten Neukirchen = Wert zum Arbeitspreis (Gratis-Ladung).</div>
 </div>
 
@@ -995,17 +1007,26 @@ function renderTesla(){
     <div class="tesla-kpi"><div class="k">Reichweite</div><div class="v">${s.reichweite_km!=null?fmtN(s.reichweite_km,0)+' km':'–'}</div><div class="s">${s.ladeende_at&&s.laedt?'voll um '+new Date(s.ladeende_at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'&nbsp;'}</div></div>
     <div class="tesla-kpi"><div class="k">km-Stand</div><div class="v">${letzteKm?fmtN(letzteKm.km_stand,0):'–'}</div><div class="s">${letzteKm?'Ladung '+fmtT(letzteKm.beginn):'&nbsp;'}</div></div>
     <div class="tesla-kpi"><div class="k">Stand</div><div class="v" style="font-size:16px">${s.ort?ORTNAME[s.ort]:'–'} · ${zustand}</div><div class="s">${fmtT(s.stand_at)}</div></div>`;
+  const mon=(TESLA.monate||[]).slice(0,12), monSet=[...new Set(mon.map(m=>m.monat))];
+  $('teslaCntMonate').textContent = mon.length ? '('+(monSet.length>1?monSet[monSet.length-1]+' – '+monSet[0]:monSet[0])+')' : '';
   $('teslaMonate').innerHTML=(TESLA.monate||[]).slice(0,12).map(m=>`<tr><td>${m.monat}</td><td>${ortTag(m.ort)}</td><td class="r">${m.ladungen}</td><td class="r">${fmtN(m.kwh)}</td><td class="r">${m.ort==='muenchen'?fmtN(m.pv_kwh):'–'}</td><td class="r">${fmtN(m.preis_eur,2)} €</td></tr>`).join('') || '<tr><td colspan="6">Noch keine Ladungen</td></tr>';
   const orte=['alle','muenchen','neukirchen'];
   $('teslaFilter').innerHTML=orte.map(o=>`<button class="sess-fbtn ${TESLA_ORT===o?'active':''}" onclick="TESLA_ORT='${o}';renderTesla()">${o==='alle'?'Alle':ORTNAME[o]}</button>`).join('');
   const liste=lad.filter(l=>TESLA_ORT==='alle'||l.ort===TESLA_ORT);
   const zeigen=TESLA_ALLE?liste:liste.slice(0,15);
+  $('teslaCntLadungen').textContent='('+liste.length+')';
   $('teslaLadungen').innerHTML=zeigen.map(l=>`<tr><td>${fmtT(l.beginn)}${l.ende?'':' <span class="tag active">läuft</span>'}</td><td>${ortTag(l.ort)}</td><td class="r">${fmtN(l.kwh)}</td><td class="r">${l.pv_anteil!=null?fmtN(l.pv_anteil,0)+' %':'–'}</td><td class="r">${l.soc_start!=null||l.soc_ende!=null?(l.soc_start!=null?fmtN(l.soc_start,0):'?')+' → '+(l.soc_ende!=null?fmtN(l.soc_ende,0):'?')+' %':'–'}</td><td class="r">${l.km_stand!=null?fmtN(l.km_stand,0):'–'}</td><td class="r">${l.preis_eur!=null?fmtN(l.preis_eur,2):'–'}</td></tr>`).join('') || '<tr><td colspan="7">Keine Ladungen</td></tr>';
   const more=$('teslaMore');
   if(liste.length>15){ more.style.display='inline-block'; more.textContent=TESLA_ALLE?'Weniger anzeigen':`Alle ${liste.length} anzeigen`; }
   else more.style.display='none';
 }
 setInterval(()=>loadTesla(false), 60*1000);
+// Ein-/Ausklappen merken (16.12.2026): Standard zugeklappt, Zustand pro Browser in localStorage
+['teslaBoxMonate','teslaBoxLadungen'].forEach(id=>{
+  const d=$(id); if(!d) return;
+  d.open = lsGet('wb_'+id)==='1';
+  d.addEventListener('toggle',()=>lsSet('wb_'+id, d.open?'1':'0'));
+});
 setInterval(refresh,3000); setInterval(tick,1000); tick(); refresh();
 
 // ===== QR-Codes für die Wallboxen =====
